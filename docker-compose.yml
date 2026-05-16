@@ -1,0 +1,114 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: microservices-mysql
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+    ports:
+      - "3306:3306"
+    volumes:
+      - ./docker/mysql/init.sql:/docker-entrypoint-initdb.d/init.sql
+      - mysql_data:/var/lib/mysql
+    networks:
+      - micro-network
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: microservices-rabbitmq
+    restart: always
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    networks:
+      - micro-network
+
+  # --- Users Service ---
+  users-service:
+    build:
+      context: ./users-service
+      dockerfile: ../docker/php/Dockerfile
+    container_name: users-service-api
+    restart: always
+    ports:
+      - "8001:8000"
+    volumes:
+      - ./users-service:/var/www/html
+    networks:
+      - micro-network
+    depends_on:
+      - mysql
+      - rabbitmq
+
+  # --- Orders Service ---
+  orders-service:
+    build:
+      context: ./orders-service
+      dockerfile: ../docker/php/Dockerfile
+    container_name: orders-service-api
+    restart: always
+    ports:
+      - "8002:8000"
+    volumes:
+      - ./orders-service:/var/www/html
+    networks:
+      - micro-network
+    depends_on:
+      - mysql
+      - rabbitmq
+
+  orders-worker:
+    build:
+      context: ./orders-service
+      dockerfile: ../docker/php/Dockerfile
+    container_name: orders-service-worker
+    restart: always
+    command: php artisan rabbitmq:consume-users
+    volumes:
+      - ./orders-service:/var/www/html
+    networks:
+      - micro-network
+    depends_on:
+      - mysql
+      - rabbitmq
+
+  # --- Dashboard App ---
+  dashboard-app:
+    build:
+      context: ./dashboard-app
+      dockerfile: ../docker/php/Dockerfile
+    container_name: dashboard-app-api
+    restart: always
+    ports:
+      - "8003:8000"
+    volumes:
+      - ./dashboard-app:/var/www/html
+    networks:
+      - micro-network
+    depends_on:
+      - mysql
+      - rabbitmq
+      - users-service
+      - orders-service
+
+  dashboard-worker:
+    build:
+      context: ./dashboard-app
+      dockerfile: ../docker/php/Dockerfile
+    container_name: dashboard-app-worker
+    restart: always
+    command: php artisan rabbitmq:consume-all
+    volumes:
+      - ./dashboard-app:/var/www/html
+    networks:
+      - micro-network
+    depends_on:
+      - mysql
+      - rabbitmq
+
+networks:
+  micro-network:
+    driver: bridge
+
+volumes:
+  mysql_data:
